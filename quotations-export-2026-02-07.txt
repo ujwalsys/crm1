@@ -1,0 +1,21 @@
+EXPORTED QUOTATIONS
+================================================================================
+
+1. QUOTATION QT-2026-002
+--------------------------------------------------------------------------------
+Client: Global Finance Corp
+Project: Multi-Currency Billing Solution
+Status: APPROVED
+Total Amount: $56,994
+Payment Terms: Net 30
+Timeline: 4 weeks
+Validity: 45 days from date of issue
+
+Line Items:
+  1. Software License (Annual) - $25,000
+  2. Implementation Services - $12,000
+  3. Data Migration - $6,500
+  4. Premium Support (12 months) - $4,800
+
+================================================================================
+
