@@ -1,0 +1,1537 @@
+import React, { useState, useRef, useEffect } from 'react';
+import * as THREE from 'three';
+
+// PDF Quote/Tender Extraction Component
+const QuoteExtractor = () => {
+  const [pdfText, setPdfText] = useState('');
+  const [extractedQuotes, setExtractedQuotes] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [selectedQuotes, setSelectedQuotes] = useState([]);
+  const [filterStatus, setFilterStatus] = useState('all');
+
+  const handleFileUpload = async (e) => {
+    const file = e.target.files[0];
+    if (!file || file.type !== 'application/pdf') {
+      alert('Please upload a PDF file');
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      const reader = new FileReader();
+      reader.onload = async (event) => {
+        // Mock extracted text - in production use pdf.js or backend PDF parser
+        const mockPdfContent = `
+QUOTATION DOCUMENT - BILLING PIPELINE SERVICES
+
+Company: Cosmic Billing Solutions Ltd.
+Date: February 7, 2026
+
+===================================
+QUOTATION #QT-2026-001
+===================================
+Client: TechCorp Industries
+Project: Enterprise Billing Management System
+Validity: 30 days from date of issue
+Status: PENDING
+
+Line Items:
+1. Platform Setup & Configuration - $15,000
+2. Custom Integration Services - $8,500
+3. Monthly Subscription (12 months) - $2,400/month
+4. Training & Support Package - $3,200
+
+Subtotal: $55,500
+Tax (18%): $9,990
+Total Amount: $65,490
+
+Payment Terms: 50% upfront, 50% on completion
+Delivery Timeline: 6-8 weeks
+
+===================================
+QUOTATION #QT-2026-002
+===================================
+Client: Global Finance Corp
+Project: Multi-Currency Billing Solution
+Validity: 45 days from date of issue
+Status: APPROVED
+
+Line Items:
+1. Software License (Annual) - $25,000
+2. Implementation Services - $12,000
+3. Data Migration - $6,500
+4. Premium Support (12 months) - $4,800
+
+Subtotal: $48,300
+Tax (18%): $8,694
+Total Amount: $56,994
+
+Payment Terms: Net 30
+Delivery Timeline: 4 weeks
+
+===================================
+QUOTATION #QT-2026-003
+===================================
+Client: Healthcare Systems Inc.
+Project: HIPAA-Compliant Billing Platform
+Validity: 60 days from date of issue
+Status: PENDING
+
+Line Items:
+1. Compliance Audit & Setup - $18,000
+2. Custom Portal Development - $22,000
+3. Security Infrastructure - $9,500
+4. Annual Maintenance - $6,000
+
+Subtotal: $55,500
+Tax (18%): $9,990
+Total Amount: $65,490
+
+Payment Terms: Milestone-based
+Delivery Timeline: 10-12 weeks
+
+===================================
+TENDER #TND-2026-004
+===================================
+Client: Government Transport Authority
+Project: Public Transit Billing Infrastructure
+Validity: 90 days from date of issue
+Status: SUBMITTED
+
+Line Items:
+1. System Architecture Design - $45,000
+2. Hardware Infrastructure - $120,000
+3. Software Development - $85,000
+4. 5-Year Maintenance Contract - $15,000/year
+
+Subtotal: $325,000
+Tax (18%): $58,500
+Total Amount: $383,500
+
+Payment Terms: As per tender guidelines
+Delivery Timeline: 6 months
+`;
+
+        setPdfText(mockPdfContent);
+        parseQuotations(mockPdfContent);
+        setLoading(false);
+      };
+      reader.readAsArrayBuffer(file);
+    } catch (error) {
+      console.error('Error processing PDF:', error);
+      setLoading(false);
+      alert('Error processing PDF file');
+    }
+  };
+
+  const parseQuotations = (text) => {
+    const quotes = [];
+    
+    // Extract quotation blocks
+    const quotePattern = /={30,}\n(QUOTATION|TENDER) #([A-Z0-9-]+)\n={30,}\n([\s\S]*?)(?=\n={30,}|$)/g;
+    let match;
+    
+    let id = 0;
+    while ((match = quotePattern.exec(text)) !== null) {
+      const quoteBlock = match[3];
+      const quoteNumber = match[2];
+      const quoteType = match[1];
+      
+      // Extract fields
+      const clientMatch = quoteBlock.match(/Client:\s*(.+)/);
+      const projectMatch = quoteBlock.match(/Project:\s*(.+)/);
+      const validityMatch = quoteBlock.match(/Validity:\s*(.+)/);
+      const statusMatch = quoteBlock.match(/Status:\s*(.+)/);
+      const totalMatch = quoteBlock.match(/Total Amount:\s*\$?([\d,]+)/);
+      const paymentMatch = quoteBlock.match(/Payment Terms:\s*(.+)/);
+      const timelineMatch = quoteBlock.match(/Delivery Timeline:\s*(.+)/);
+      
+      // Extract line items
+      const lineItemsMatch = quoteBlock.match(/Line Items:([\s\S]*?)Subtotal:/);
+      const lineItems = [];
+      
+      if (lineItemsMatch) {
+        const itemPattern = /\d+\.\s*(.+?)\s*-\s*\$?([\d,]+(?:\/\w+)?)/g;
+        let itemMatch;
+        while ((itemMatch = itemPattern.exec(lineItemsMatch[1])) !== null) {
+          lineItems.push({
+            description: itemMatch[1].trim(),
+            amount: itemMatch[2]
+          });
+        }
+      }
+      
+      quotes.push({
+        id: id++,
+        quoteNumber: quoteNumber,
+        type: quoteType,
+        client: clientMatch ? clientMatch[1].trim() : 'N/A',
+        project: projectMatch ? projectMatch[1].trim() : 'N/A',
+        validity: validityMatch ? validityMatch[1].trim() : 'N/A',
+        status: statusMatch ? statusMatch[1].trim() : 'PENDING',
+        totalAmount: totalMatch ? totalMatch[1].replace(/,/g, '') : '0',
+        paymentTerms: paymentMatch ? paymentMatch[1].trim() : 'N/A',
+        timeline: timelineMatch ? timelineMatch[1].trim() : 'N/A',
+        lineItems: lineItems,
+        selected: false
+      });
+    }
+    
+    setExtractedQuotes(quotes);
+  };
+
+  const toggleQuoteSelection = (id) => {
+    setExtractedQuotes(extractedQuotes.map(q => 
+      q.id === id ? { ...q, selected: !q.selected } : q
+    ));
+  };
+
+  const filteredQuotes = extractedQuotes.filter(q => {
+    if (filterStatus === 'all') return true;
+    return q.status.toLowerCase() === filterStatus.toLowerCase();
+  });
+
+  const exportSelectedQuotes = () => {
+    const selected = extractedQuotes.filter(q => q.selected);
+    
+    let exportText = 'EXPORTED QUOTATIONS\n';
+    exportText += '='.repeat(80) + '\n\n';
+    
+    selected.forEach((quote, index) => {
+      exportText += `${index + 1}. ${quote.type} ${quote.quoteNumber}\n`;
+      exportText += `-`.repeat(80) + '\n';
+      exportText += `Client: ${quote.client}\n`;
+      exportText += `Project: ${quote.project}\n`;
+      exportText += `Status: ${quote.status}\n`;
+      exportText += `Total Amount: $${parseInt(quote.totalAmount).toLocaleString()}\n`;
+      exportText += `Payment Terms: ${quote.paymentTerms}\n`;
+      exportText += `Timeline: ${quote.timeline}\n`;
+      exportText += `Validity: ${quote.validity}\n`;
+      exportText += '\nLine Items:\n';
+      quote.lineItems.forEach((item, i) => {
+        exportText += `  ${i + 1}. ${item.description} - $${item.amount}\n`;
+      });
+      exportText += '\n' + '='.repeat(80) + '\n\n';
+    });
+    
+    const blob = new Blob([exportText], { type: 'text/plain' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `quotations-export-${new Date().toISOString().split('T')[0]}.txt`;
+    a.click();
+  };
+
+  const exportToCSV = () => {
+    const selected = extractedQuotes.filter(q => q.selected);
+    
+    let csv = 'Quote Number,Type,Client,Project,Status,Total Amount,Payment Terms,Timeline,Validity\n';
+    
+    selected.forEach(quote => {
+      csv += `"${quote.quoteNumber}","${quote.type}","${quote.client}","${quote.project}","${quote.status}","$${parseInt(quote.totalAmount).toLocaleString()}","${quote.paymentTerms}","${quote.timeline}","${quote.validity}"\n`;
+    });
+    
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `quotations-export-${new Date().toISOString().split('T')[0]}.csv`;
+    a.click();
+  };
+
+  const getTotalValue = () => {
+    return extractedQuotes
+      .filter(q => q.selected)
+      .reduce((sum, q) => sum + parseInt(q.totalAmount), 0);
+  };
+
+  return (
+    <div className="quote-extractor">
+      <div className="cosmic-header">
+        <h1 className="glowing-title">📄 Quotation & Tender Manager</h1>
+        <p className="subtitle">Extract and manage quotations from PDF documents</p>
+      </div>
+
+      <div className="upload-section">
+        <label className="cosmic-upload-btn">
+          <input 
+            type="file" 
+            accept=".pdf" 
+            onChange={handleFileUpload}
+            style={{ display: 'none' }}
+          />
+          <span>🚀 Upload Quote/Tender PDF</span>
+        </label>
+      </div>
+
+      {loading && (
+        <div className="loading">
+          <div className="spinner"></div>
+          <p>Extracting quotations from document...</p>
+        </div>
+      )}
+
+      {extractedQuotes.length > 0 && (
+        <>
+          <div className="stats-dashboard">
+            <div className="stat-card">
+              <div className="stat-icon">📊</div>
+              <div className="stat-value">{extractedQuotes.length}</div>
+              <div className="stat-label">Total Quotations</div>
+            </div>
+            
+            <div className="stat-card">
+              <div className="stat-icon">✅</div>
+              <div className="stat-value">
+                {extractedQuotes.filter(q => q.status === 'APPROVED').length}
+              </div>
+              <div className="stat-label">Approved</div>
+            </div>
+            
+            <div className="stat-card">
+              <div className="stat-icon">⏳</div>
+              <div className="stat-value">
+                {extractedQuotes.filter(q => q.status === 'PENDING').length}
+              </div>
+              <div className="stat-label">Pending</div>
+            </div>
+            
+            <div className="stat-card">
+              <div className="stat-icon">💰</div>
+              <div className="stat-value">
+                ${extractedQuotes.reduce((sum, q) => sum + parseInt(q.totalAmount), 0).toLocaleString()}
+              </div>
+              <div className="stat-label">Total Value</div>
+            </div>
+          </div>
+
+          <div className="filter-section">
+            <button 
+              className={`filter-btn ${filterStatus === 'all' ? 'active' : ''}`}
+              onClick={() => setFilterStatus('all')}
+            >
+              All ({extractedQuotes.length})
+            </button>
+            <button 
+              className={`filter-btn ${filterStatus === 'pending' ? 'active' : ''}`}
+              onClick={() => setFilterStatus('pending')}
+            >
+              Pending ({extractedQuotes.filter(q => q.status === 'PENDING').length})
+            </button>
+            <button 
+              className={`filter-btn ${filterStatus === 'approved' ? 'active' : ''}`}
+              onClick={() => setFilterStatus('approved')}
+            >
+              Approved ({extractedQuotes.filter(q => q.status === 'APPROVED').length})
+            </button>
+            <button 
+              className={`filter-btn ${filterStatus === 'submitted' ? 'active' : ''}`}
+              onClick={() => setFilterStatus('submitted')}
+            >
+              Submitted ({extractedQuotes.filter(q => q.status === 'SUBMITTED').length})
+            </button>
+          </div>
+
+          <div className="quotes-grid">
+            {filteredQuotes.map(quote => (
+              <div 
+                key={quote.id} 
+                className={`quote-card ${quote.selected ? 'selected' : ''}`}
+                onClick={() => toggleQuoteSelection(quote.id)}
+              >
+                <div className="quote-header">
+                  <div className="quote-type-badge">{quote.type}</div>
+                  <div className="quote-number">{quote.quoteNumber}</div>
+                  <div className={`status-badge status-${quote.status.toLowerCase()}`}>
+                    {quote.status}
+                  </div>
+                </div>
+
+                <div className="quote-body">
+                  <div className="quote-field">
+                    <span className="field-label">Client:</span>
+                    <span className="field-value">{quote.client}</span>
+                  </div>
+                  
+                  <div className="quote-field">
+                    <span className="field-label">Project:</span>
+                    <span className="field-value">{quote.project}</span>
+                  </div>
+
+                  <div className="line-items">
+                    <div className="field-label">Line Items:</div>
+                    <ul>
+                      {quote.lineItems.map((item, idx) => (
+                        <li key={idx}>
+                          {item.description} - <strong>${item.amount}</strong>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <div className="quote-footer-info">
+                    <div className="quote-field">
+                      <span className="field-label">💰 Total:</span>
+                      <span className="field-value total-amount">
+                        ${parseInt(quote.totalAmount).toLocaleString()}
+                      </span>
+                    </div>
+                    
+                    <div className="quote-field">
+                      <span className="field-label">⏱️ Timeline:</span>
+                      <span className="field-value">{quote.timeline}</span>
+                    </div>
+                    
+                    <div className="quote-field">
+                      <span className="field-label">💳 Payment:</span>
+                      <span className="field-value">{quote.paymentTerms}</span>
+                    </div>
+                    
+                    <div className="quote-field">
+                      <span className="field-label">📅 Valid Until:</span>
+                      <span className="field-value">{quote.validity}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="selection-indicator">
+                  {quote.selected ? '✓ Selected' : 'Click to select'}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {extractedQuotes.some(q => q.selected) && (
+            <div className="export-section">
+              <div className="export-summary">
+                <h3>Selected: {extractedQuotes.filter(q => q.selected).length} quotations</h3>
+                <p className="total-selected-value">
+                  Total Value: ${getTotalValue().toLocaleString()}
+                </p>
+              </div>
+              
+              <div className="export-buttons">
+                <button className="cosmic-btn export-btn" onClick={exportSelectedQuotes}>
+                  📄 Export as Text
+                </button>
+                <button className="cosmic-btn export-btn csv-btn" onClick={exportToCSV}>
+                  📊 Export as CSV
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {pdfText && (
+        <div className="text-preview">
+          <h3>📜 Raw PDF Content</h3>
+          <button 
+            className="toggle-preview-btn"
+            onClick={(e) => {
+              e.target.nextElementSibling.classList.toggle('expanded');
+            }}
+          >
+            Show/Hide Full Text
+          </button>
+          <pre className="pdf-content">{pdfText}</pre>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// Main Space CRM App
+const SpaceCRMApp = () => {
+  const [currentPage, setCurrentPage] = useState('home');
+  const canvasRef = useRef(null);
+  const [selectedTerm, setSelectedTerm] = useState(null);
+
+  const crmTerms = [
+    {
+      id: 'quotations',
+      title: 'Quotations',
+      icon: '💰',
+      description: 'Formal pricing proposals sent to potential clients. Track quotation status, validity periods, and conversion rates.',
+      details: [
+        'Create professional quotations with line items and pricing',
+        'Track quotation status: Draft, Sent, Approved, Rejected',
+        'Set validity periods and automatic expiry reminders',
+        'Convert approved quotations to invoices instantly',
+        'Monitor win rates and quotation performance metrics',
+        'Version control for revised quotations'
+      ]
+    },
+    {
+      id: 'tenders',
+      title: 'Tenders',
+      icon: '📋',
+      description: 'Competitive bidding documents for large contracts. Manage submission deadlines, requirements, and compliance documentation.',
+      details: [
+        'Track tender opportunities and deadlines',
+        'Manage complex multi-stage tender processes',
+        'Store compliance documents and certifications',
+        'Collaborate with teams on tender responses',
+        'Monitor tender success rates and ROI',
+        'Maintain tender document libraries'
+      ]
+    },
+    {
+      id: 'opportunities',
+      title: 'Opportunities',
+      icon: '🎯',
+      description: 'Potential sales deals in your pipeline. Link opportunities to quotations and track progression from lead to close.',
+      details: [
+        'Manage sales pipeline from initial contact to close',
+        'Assign probability scores and expected close dates',
+        'Link multiple quotations to single opportunities',
+        'Track deal stages: Prospecting, Qualification, Proposal, Negotiation, Closed',
+        'Forecast revenue based on pipeline health',
+        'Analyze win/loss reasons for continuous improvement'
+      ]
+    },
+    {
+      id: 'crq',
+      title: 'Change Requests (CRQ)',
+      icon: '🔄',
+      description: 'Formal requests to modify contracts, pricing, or service terms. Essential for contract lifecycle management.',
+      details: [
+        'Document all contract modification requests',
+        'Track approval workflows and stakeholder sign-offs',
+        'Link CRQs to original quotations and contracts',
+        'Manage pricing changes and scope adjustments',
+        'Maintain compliance with change management policies',
+        'Generate revised quotations from approved CRQs'
+      ]
+    },
+    {
+      id: 'pipeline',
+      title: 'Billing Pipeline',
+      icon: '📊',
+      description: 'End-to-end view of your revenue flow from quotation to payment. Monitor quotation conversion and payment cycles.',
+      details: [
+        'Visualize quotation-to-invoice conversion rates',
+        'Track payment collection timelines',
+        'Identify bottlenecks in the billing process',
+        'Monitor Days Sales Outstanding (DSO)',
+        'Forecast cash flow based on pending quotations',
+        'Generate billing pipeline reports for stakeholders'
+      ]
+    },
+    {
+      id: 'contracts',
+      title: 'Contracts & Agreements',
+      icon: '📑',
+      description: 'Legal agreements tied to approved quotations. Manage contract terms, renewals, and compliance requirements.',
+      details: [
+        'Store contracts linked to quotations and opportunities',
+        'Track contract start dates, renewals, and expirations',
+        'Set automated renewal reminders',
+        'Manage SLAs and performance commitments',
+        'Document contract amendments and addendums',
+        'Ensure compliance with contract terms'
+      ]
+    }
+  ];
+
+  useEffect(() => {
+    if (!canvasRef.current) return;
+
+    // Three.js Scene Setup
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+    const renderer = new THREE.WebGLRenderer({ 
+      canvas: canvasRef.current,
+      alpha: true,
+      antialias: true 
+    });
+
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(window.devicePixelRatio);
+
+    // Create starfield
+    const starGeometry = new THREE.BufferGeometry();
+    const starCount = 15000;
+    const starPositions = new Float32Array(starCount * 3);
+    const starColors = new Float32Array(starCount * 3);
+
+    for (let i = 0; i < starCount * 3; i += 3) {
+      starPositions[i] = (Math.random() - 0.5) * 2000;
+      starPositions[i + 1] = (Math.random() - 0.5) * 2000;
+      starPositions[i + 2] = (Math.random() - 0.5) * 2000;
+      
+      // Varied star colors
+      const colorChoice = Math.random();
+      if (colorChoice > 0.95) {
+        starColors[i] = 0.4;     // Blue stars
+        starColors[i + 1] = 0.7;
+        starColors[i + 2] = 1.0;
+      } else if (colorChoice > 0.90) {
+        starColors[i] = 1.0;     // Orange stars
+        starColors[i + 1] = 0.6;
+        starColors[i + 2] = 0.3;
+      } else {
+        starColors[i] = 1.0;     // White stars
+        starColors[i + 1] = 1.0;
+        starColors[i + 2] = 1.0;
+      }
+    }
+
+    starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    starGeometry.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+
+    const starMaterial = new THREE.PointsMaterial({
+      size: 1.5,
+      transparent: true,
+      opacity: 0.8,
+      vertexColors: true,
+      blending: THREE.AdditiveBlending
+    });
+
+    const stars = new THREE.Points(starGeometry, starMaterial);
+    scene.add(stars);
+
+    // Create nebula-like clouds
+    const createNebula = (color, x, y, z) => {
+      const geometry = new THREE.SphereGeometry(30, 32, 32);
+      const material = new THREE.MeshBasicMaterial({
+        color: color,
+        transparent: true,
+        opacity: 0.03,
+        blending: THREE.AdditiveBlending
+      });
+      const nebula = new THREE.Mesh(geometry, material);
+      nebula.position.set(x, y, z);
+      return nebula;
+    };
+
+    const nebulas = [
+      createNebula(0x6366f1, -100, 50, -200),
+      createNebula(0xec4899, 120, -40, -180),
+      createNebula(0x8b5cf6, -80, -60, -220),
+      createNebula(0x06b6d4, 90, 70, -190)
+    ];
+
+    nebulas.forEach(n => scene.add(n));
+
+    // Create glowing orbs
+    const orbs = [];
+    const orbCount = 20;
+    
+    for (let i = 0; i < orbCount; i++) {
+      const geometry = new THREE.SphereGeometry(Math.random() * 2 + 0.5, 32, 32);
+      const hue = Math.random();
+      const material = new THREE.MeshBasicMaterial({
+        color: new THREE.Color().setHSL(hue, 0.8, 0.6),
+        transparent: true,
+        opacity: 0.7,
+        blending: THREE.AdditiveBlending
+      });
+      const orb = new THREE.Mesh(geometry, material);
+      
+      orb.position.x = (Math.random() - 0.5) * 300;
+      orb.position.y = (Math.random() - 0.5) * 300;
+      orb.position.z = (Math.random() - 0.5) * 300;
+      
+      orb.userData = {
+        velocity: {
+          x: (Math.random() - 0.5) * 0.1,
+          y: (Math.random() - 0.5) * 0.1,
+          z: (Math.random() - 0.5) * 0.1
+        }
+      };
+      
+      orbs.push(orb);
+      scene.add(orb);
+    }
+
+    camera.position.z = 50;
+
+    // Animation
+    let mouseX = 0;
+    let mouseY = 0;
+    let time = 0;
+
+    const onMouseMove = (event) => {
+      mouseX = (event.clientX / window.innerWidth) * 2 - 1;
+      mouseY = -(event.clientY / window.innerHeight) * 2 + 1;
+    };
+
+    window.addEventListener('mousemove', onMouseMove);
+
+    const animate = () => {
+      requestAnimationFrame(animate);
+      time += 0.001;
+
+      // Rotate starfield
+      stars.rotation.x += 0.0001;
+      stars.rotation.y += 0.0002;
+
+      // Pulse nebulas
+      nebulas.forEach((nebula, index) => {
+        nebula.rotation.z += 0.0005 * (index + 1);
+        const scale = 1 + Math.sin(time * 2 + index) * 0.1;
+        nebula.scale.set(scale, scale, scale);
+      });
+
+      // Animate orbs
+      orbs.forEach((orb, index) => {
+        orb.rotation.x += 0.002;
+        orb.rotation.y += 0.003;
+        
+        orb.position.x += orb.userData.velocity.x;
+        orb.position.y += orb.userData.velocity.y;
+        orb.position.z += orb.userData.velocity.z;
+        
+        // Boundary check
+        ['x', 'y', 'z'].forEach(axis => {
+          if (Math.abs(orb.position[axis]) > 150) {
+            orb.userData.velocity[axis] *= -1;
+          }
+        });
+        
+        // Pulsing effect
+        const scale = 1 + Math.sin(time * 3 + index) * 0.2;
+        orb.scale.set(scale, scale, scale);
+      });
+
+      // Camera movement based on mouse
+      camera.position.x += (mouseX * 10 - camera.position.x) * 0.05;
+      camera.position.y += (mouseY * 10 - camera.position.y) * 0.05;
+      camera.lookAt(scene.position);
+
+      renderer.render(scene, camera);
+    };
+
+    animate();
+
+    const handleResize = () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    };
+
+    window.addEventListener('resize', handleResize);
+
+    return () => {
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('resize', handleResize);
+      renderer.dispose();
+    };
+  }, [currentPage]);
+
+  return (
+    <div className="app-container">
+      <canvas ref={canvasRef} className="space-canvas" />
+      
+      <nav className="cosmic-navbar">
+        <div className="nav-brand">
+          {currentPage === 'home' ? '🌌 Cosmic CRM Universe' : '📄 Quote Manager'}
+        </div>
+        <div className="nav-links">
+          {currentPage === 'home' ? (
+            <button 
+              className="cosmic-btn"
+              onClick={() => setCurrentPage('quotes')}
+            >
+              📄 Quote Extractor
+            </button>
+          ) : (
+            <button 
+              className="cosmic-btn"
+              onClick={() => setCurrentPage('home')}
+            >
+              ← Back to CRM
+            </button>
+          )}
+        </div>
+      </nav>
+
+      {currentPage === 'home' && (
+        <div className="content-overlay">
+          <div className="hero-section">
+            <h1 className="main-title">
+              <span className="glowing-text">Billing Pipeline CRM</span>
+            </h1>
+            <p className="hero-subtitle">
+              Master quotations, tenders, and revenue management in one cosmic platform
+            </p>
+          </div>
+
+          <div className="terms-grid">
+            {crmTerms.map(term => (
+              <div
+                key={term.id}
+                className="term-card"
+                onClick={() => setSelectedTerm(term)}
+              >
+                <div className="term-icon">{term.icon}</div>
+                <h3 className="term-title">{term.title}</h3>
+                <p className="term-description">{term.description}</p>
+                <button className="explore-btn">Explore →</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {currentPage === 'quotes' && (
+        <div className="content-overlay">
+          <QuoteExtractor />
+        </div>
+      )}
+
+      {selectedTerm && (
+        <div className="modal-overlay" onClick={() => setSelectedTerm(null)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <button className="close-btn" onClick={() => setSelectedTerm(null)}>×</button>
+            
+            <div className="modal-header">
+              <span className="modal-icon">{selectedTerm.icon}</span>
+              <h2>{selectedTerm.title}</h2>
+            </div>
+
+            <div className="modal-body">
+              <p className="modal-description">{selectedTerm.description}</p>
+
+              <div className="details-section">
+                <h3>Key Capabilities:</h3>
+                <ul>
+                  {selectedTerm.details.map((detail, index) => (
+                    <li key={index}>{detail}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <style jsx>{`
+        * {
+          margin: 0;
+          padding: 0;
+          box-sizing: border-box;
+        }
+
+        body {
+          font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+          overflow-x: hidden;
+        }
+
+        .app-container {
+          position: relative;
+          min-height: 100vh;
+          background: #000000;
+          color: #ffffff;
+        }
+
+        .space-canvas {
+          position: fixed;
+          top: 0;
+          left: 0;
+          width: 100%;
+          height: 100%;
+          z-index: 0;
+        }
+
+        .cosmic-navbar {
+          position: fixed;
+          top: 0;
+          left: 0;
+          right: 0;
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          padding: 1.5rem 3rem;
+          background: rgba(0, 0, 0, 0.7);
+          backdrop-filter: blur(20px);
+          border-bottom: 1px solid rgba(99, 102, 241, 0.3);
+          z-index: 100;
+        }
+
+        .nav-brand {
+          font-size: 1.5rem;
+          font-weight: bold;
+          background: linear-gradient(45deg, #6366f1, #ec4899);
+          -webkit-background-clip: text;
+          -webkit-text-fill-color: transparent;
+          background-clip: text;
+        }
+
+        .cosmic-btn {
+          padding: 0.8rem 1.8rem;
+          background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+          border: none;
+          border-radius: 50px;
+          color: white;
+          font-weight: 600;
+          font-size: 0.95rem;
+          cursor: pointer;
+          transition: all 0.3s ease;
+          box-shadow: 0 4px 15px rgba(99, 102, 241, 0.4);
+        }
+
+        .cosmic-btn:hover {
+          transform: translateY(-2px);
+          box-shadow: 0 6px 25px rgba(99, 102, 241, 0.6);
+          background: linear-gradient(135deg, #7c3aed 0%, #a855f7 100%);
+        }
+
+        .content-overlay {
+          position: relative;
+          z-index: 10;
+          padding-top: 100px;
+          min-height: 100vh;
+        }
+
+        .hero-section {
+          text-align: center;
+          padding: 3rem 2rem;
+          margin-bottom: 2rem;
+        }
+
+        .main-title {
+          font-size: 4rem;
+          margin-bottom: 1rem;
+          line-height: 1.2;
+        }
+
+        .glowing-text {
+          background: linear-gradient(45deg, #6366f1, #ec4899, #8b5cf6);
+          background-size: 200% auto;
+          -webkit-background-clip: text;
+          -webkit-text-fill-color: transparent;
+          background-clip: text;
+          animation: shimmer 4s linear infinite;
+          text-shadow: 0 0 40px rgba(99, 102, 241, 0.5);
+        }
+
+        @keyframes shimmer {
+          to {
+            background-position: 200% center;
+          }
+        }
+
+        .hero-subtitle {
+          font-size: 1.3rem;
+          color: #cbd5e1;
+          font-weight: 300;
+        }
+
+        .terms-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+          gap: 2rem;
+          padding: 2rem 3rem 4rem;
+          max-width: 1600px;
+          margin: 0 auto;
+        }
+
+        .term-card {
+          background: rgba(15, 15, 35, 0.6);
+          backdrop-filter: blur(10px);
+          border: 1px solid rgba(99, 102, 241, 0.2);
+          border-radius: 20px;
+          padding: 2.5rem;
+          cursor: pointer;
+          transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+          position: relative;
+          overflow: hidden;
+        }
+
+        .term-card::before {
+          content: '';
+          position: absolute;
+          top: 0;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          background: linear-gradient(135deg, rgba(99, 102, 241, 0.1), rgba(139, 92, 246, 0.1));
+          opacity: 0;
+          transition: opacity 0.4s ease;
+        }
+
+        .term-card:hover {
+          transform: translateY(-12px) scale(1.02);
+          border-color: rgba(99, 102, 241, 0.6);
+          box-shadow: 0 20px 60px rgba(99, 102, 241, 0.4);
+        }
+
+        .term-card:hover::before {
+          opacity: 1;
+        }
+
+        .term-icon {
+          font-size: 3.5rem;
+          margin-bottom: 1.5rem;
+          position: relative;
+          z-index: 1;
+          filter: drop-shadow(0 0 10px rgba(99, 102, 241, 0.5));
+        }
+
+        .term-title {
+          font-size: 2rem;
+          margin-bottom: 1rem;
+          color: #6366f1;
+          position: relative;
+          z-index: 1;
+        }
+
+        .term-description {
+          color: #cbd5e1;
+          line-height: 1.7;
+          margin-bottom: 1.5rem;
+          position: relative;
+          z-index: 1;
+          font-size: 1.05rem;
+        }
+
+        .explore-btn {
+          background: rgba(99, 102, 241, 0.2);
+          border: 1px solid rgba(99, 102, 241, 0.4);
+          padding: 0.8rem 2rem;
+          border-radius: 50px;
+          color: white;
+          cursor: pointer;
+          transition: all 0.3s ease;
+          position: relative;
+          z-index: 1;
+          font-size: 1rem;
+          font-weight: 500;
+        }
+
+        .explore-btn:hover {
+          background: rgba(99, 102, 241, 0.4);
+          border-color: #6366f1;
+          transform: translateX(5px);
+        }
+
+        .modal-overlay {
+          position: fixed;
+          top: 0;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          background: rgba(0, 0, 0, 0.85);
+          backdrop-filter: blur(8px);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          z-index: 1000;
+          padding: 2rem;
+        }
+
+        .modal-content {
+          background: rgba(15, 15, 35, 0.95);
+          border: 1px solid rgba(99, 102, 241, 0.4);
+          border-radius: 25px;
+          max-width: 800px;
+          width: 100%;
+          max-height: 90vh;
+          overflow-y: auto;
+          position: relative;
+          box-shadow: 0 25px 80px rgba(99, 102, 241, 0.5);
+        }
+
+        .close-btn {
+          position: absolute;
+          top: 1.5rem;
+          right: 1.5rem;
+          background: rgba(239, 68, 68, 0.2);
+          border: 1px solid rgba(239, 68, 68, 0.4);
+          color: white;
+          font-size: 2rem;
+          width: 45px;
+          height: 45px;
+          border-radius: 50%;
+          cursor: pointer;
+          transition: all 0.3s ease;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          line-height: 1;
+        }
+
+        .close-btn:hover {
+          background: rgba(239, 68, 68, 0.4);
+          transform: rotate(90deg);
+        }
+
+        .modal-header {
+          padding: 3rem 3rem 1.5rem;
+          text-align: center;
+        }
+
+        .modal-icon {
+          font-size: 5rem;
+          display: block;
+          margin-bottom: 1.5rem;
+          filter: drop-shadow(0 0 20px rgba(99, 102, 241, 0.6));
+        }
+
+        .modal-header h2 {
+          font-size: 2.8rem;
+          background: linear-gradient(45deg, #6366f1, #ec4899);
+          -webkit-background-clip: text;
+          -webkit-text-fill-color: transparent;
+          background-clip: text;
+        }
+
+        .modal-body {
+          padding: 1rem 3rem 3rem;
+        }
+
+        .modal-description {
+          font-size: 1.2rem;
+          line-height: 1.8;
+          color: #cbd5e1;
+          margin-bottom: 2.5rem;
+          text-align: center;
+        }
+
+        .details-section h3 {
+          color: #ec4899;
+          margin-bottom: 1.5rem;
+          font-size: 1.8rem;
+        }
+
+        .details-section ul {
+          list-style: none;
+          padding: 0;
+        }
+
+        .details-section li {
+          padding: 1rem 0;
+          padding-left: 2.5rem;
+          position: relative;
+          line-height: 1.7;
+          color: #cbd5e1;
+          font-size: 1.05rem;
+        }
+
+        .details-section li::before {
+          content: '✦';
+          position: absolute;
+          left: 0;
+          color: #6366f1;
+          font-size: 1.3rem;
+        }
+
+        /* Quote Extractor Styles */
+        .quote-extractor {
+          max-width: 1400px;
+          margin: 0 auto;
+          padding: 2rem 3rem 4rem;
+        }
+
+        .cosmic-header {
+          text-align: center;
+          margin-bottom: 3rem;
+        }
+
+        .glowing-title {
+          font-size: 3.5rem;
+          margin-bottom: 1rem;
+          background: linear-gradient(45deg, #6366f1, #ec4899);
+          -webkit-background-clip: text;
+          -webkit-text-fill-color: transparent;
+          background-clip: text;
+        }
+
+        .subtitle {
+          font-size: 1.3rem;
+          color: #94a3b8;
+        }
+
+        .upload-section {
+          text-align: center;
+          margin: 3rem 0;
+        }
+
+        .cosmic-upload-btn {
+          display: inline-block;
+          padding: 1.8rem 3.5rem;
+          background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+          border-radius: 50px;
+          cursor: pointer;
+          transition: all 0.4s ease;
+          box-shadow: 0 8px 30px rgba(99, 102, 241, 0.5);
+        }
+
+        .cosmic-upload-btn:hover {
+          transform: translateY(-5px) scale(1.05);
+          box-shadow: 0 12px 40px rgba(99, 102, 241, 0.7);
+        }
+
+        .cosmic-upload-btn span {
+          font-size: 1.3rem;
+          font-weight: 600;
+          color: white;
+        }
+
+        .loading {
+          text-align: center;
+          padding: 4rem;
+        }
+
+        .spinner {
+          width: 60px;
+          height: 60px;
+          border: 5px solid rgba(99, 102, 241, 0.2);
+          border-top-color: #6366f1;
+          border-radius: 50%;
+          animation: spin 1s linear infinite;
+          margin: 0 auto 1.5rem;
+        }
+
+        @keyframes spin {
+          to { transform: rotate(360deg); }
+        }
+
+        .stats-dashboard {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+          gap: 2rem;
+          margin: 3rem 0;
+        }
+
+        .stat-card {
+          background: rgba(99, 102, 241, 0.1);
+          border: 1px solid rgba(99, 102, 241, 0.3);
+          border-radius: 20px;
+          padding: 2rem;
+          text-align: center;
+          transition: all 0.3s ease;
+        }
+
+        .stat-card:hover {
+          transform: translateY(-5px);
+          border-color: rgba(99, 102, 241, 0.6);
+          box-shadow: 0 10px 30px rgba(99, 102, 241, 0.3);
+        }
+
+        .stat-icon {
+          font-size: 3rem;
+          margin-bottom: 1rem;
+        }
+
+        .stat-value {
+          font-size: 2.5rem;
+          font-weight: bold;
+          color: #6366f1;
+          margin-bottom: 0.5rem;
+        }
+
+        .stat-label {
+          color: #94a3b8;
+          font-size: 1.1rem;
+        }
+
+        .filter-section {
+          display: flex;
+          gap: 1rem;
+          justify-content: center;
+          margin: 2rem 0;
+          flex-wrap: wrap;
+        }
+
+        .filter-btn {
+          padding: 0.8rem 1.5rem;
+          background: rgba(99, 102, 241, 0.1);
+          border: 1px solid rgba(99, 102, 241, 0.3);
+          border-radius: 50px;
+          color: #cbd5e1;
+          cursor: pointer;
+          transition: all 0.3s ease;
+          font-size: 1rem;
+        }
+
+        .filter-btn:hover {
+          background: rgba(99, 102, 241, 0.2);
+          border-color: rgba(99, 102, 241, 0.5);
+        }
+
+        .filter-btn.active {
+          background: linear-gradient(135deg, #6366f1 0%, #8b5cf6 100%);
+          border-color: #6366f1;
+          color: white;
+          font-weight: 600;
+        }
+
+        .quotes-grid {
+          margin: 3rem 0;
+          display: grid;
+          gap: 2rem;
+        }
+
+        .quote-card {
+          background: rgba(15, 15, 35, 0.6);
+          backdrop-filter: blur(10px);
+          border: 2px solid rgba(99, 102, 241, 0.2);
+          border-radius: 20px;
+          padding: 2rem;
+          cursor: pointer;
+          transition: all 0.3s ease;
+        }
+
+        .quote-card:hover {
+          border-color: rgba(99, 102, 241, 0.5);
+          transform: translateX(10px);
+          box-shadow: 0 10px 40px rgba(99, 102, 241, 0.3);
+        }
+
+        .quote-card.selected {
+          border-color: #6366f1;
+          background: rgba(99, 102, 241, 0.15);
+          box-shadow: 0 0 30px rgba(99, 102, 241, 0.4);
+        }
+
+        .quote-header {
+          display: flex;
+          align-items: center;
+          gap: 1rem;
+          margin-bottom: 1.5rem;
+          flex-wrap: wrap;
+        }
+
+        .quote-type-badge {
+          padding: 0.5rem 1rem;
+          background: linear-gradient(135deg, #8b5cf6, #ec4899);
+          border-radius: 20px;
+          font-weight: 600;
+          font-size: 0.9rem;
+        }
+
+        .quote-number {
+          font-size: 1.3rem;
+          font-weight: bold;
+          color: #6366f1;
+          flex: 1;
+        }
+
+        .status-badge {
+          padding: 0.5rem 1rem;
+          border-radius: 20px;
+          font-weight: 600;
+          font-size: 0.9rem;
+        }
+
+        .status-pending {
+          background: rgba(251, 191, 36, 0.2);
+          color: #fbbf24;
+          border: 1px solid #fbbf24;
+        }
+
+        .status-approved {
+          background: rgba(34, 197, 94, 0.2);
+          color: #22c55e;
+          border: 1px solid #22c55e;
+        }
+
+        .status-submitted {
+          background: rgba(59, 130, 246, 0.2);
+          color: #3b82f6;
+          border: 1px solid #3b82f6;
+        }
+
+        .quote-body {
+          margin-bottom: 1rem;
+        }
+
+        .quote-field {
+          margin-bottom: 1rem;
+          display: flex;
+          gap: 0.5rem;
+        }
+
+        .field-label {
+          color: #94a3b8;
+          font-weight: 500;
+          min-width: 100px;
+        }
+
+        .field-value {
+          color: #e2e8f0;
+          flex: 1;
+        }
+
+        .total-amount {
+          color: #6366f1;
+          font-weight: bold;
+          font-size: 1.3rem;
+        }
+
+        .line-items {
+          margin: 1.5rem 0;
+          padding: 1rem;
+          background: rgba(99, 102, 241, 0.05);
+          border-radius: 10px;
+          border-left: 3px solid #6366f1;
+        }
+
+        .line-items ul {
+          list-style: none;
+          padding: 0;
+          margin-top: 0.5rem;
+        }
+
+        .line-items li {
+          padding: 0.5rem 0;
+          color: #cbd5e1;
+        }
+
+        .quote-footer-info {
+          display: grid;
+          grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+          gap: 1rem;
+          margin-top: 1.5rem;
+          padding-top: 1.5rem;
+          border-top: 1px solid rgba(99, 102, 241, 0.2);
+        }
+
+        .selection-indicator {
+          text-align: right;
+          color: #94a3b8;
+          font-size: 0.95rem;
+          margin-top: 1rem;
+        }
+
+        .quote-card.selected .selection-indicator {
+          color: #6366f1;
+          font-weight: bold;
+        }
+
+        .export-section {
+          margin-top: 3rem;
+          padding: 2rem;
+          background: rgba(99, 102, 241, 0.1);
+          border: 1px solid rgba(99, 102, 241, 0.3);
+          border-radius: 20px;
+          text-align: center;
+        }
+
+        .export-summary h3 {
+          color: #6366f1;
+          margin-bottom: 0.5rem;
+          font-size: 1.5rem;
+        }
+
+        .total-selected-value {
+          color: #ec4899;
+          font-size: 1.8rem;
+          font-weight: bold;
+          margin-bottom: 2rem;
+        }
+
+        .export-buttons {
+          display: flex;
+          gap: 1rem;
+          justify-content: center;
+          flex-wrap: wrap;
+        }
+
+        .export-btn {
+          font-size: 1.1rem;
+          padding: 1rem 2rem;
+        }
+
+        .csv-btn {
+          background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+        }
+
+        .csv-btn:hover {
+          box-shadow: 0 6px 25px rgba(16, 185, 129, 0.6);
+        }
+
+        .text-preview {
+          margin-top: 3rem;
+          background: rgba(15, 15, 35, 0.6);
+          border: 1px solid rgba(99, 102, 241, 0.2);
+          border-radius: 20px;
+          padding: 2rem;
+        }
+
+        .text-preview h3 {
+          color: #ec4899;
+          margin-bottom: 1rem;
+          font-size: 1.5rem;
+        }
+
+        .toggle-preview-btn {
+          padding: 0.6rem 1.2rem;
+          background: rgba(99, 102, 241, 0.2);
+          border: 1px solid rgba(99, 102, 241, 0.4);
+          border-radius: 20px;
+          color: #cbd5e1;
+          cursor: pointer;
+          margin-bottom: 1rem;
+          transition: all 0.3s ease;
+        }
+
+        .toggle-preview-btn:hover {
+          background: rgba(99, 102, 241, 0.3);
+        }
+
+        .pdf-content {
+          color: #94a3b8;
+          white-space: pre-wrap;
+          line-height: 1.6;
+          font-family: 'Courier New', monospace;
+          font-size: 0.9rem;
+          max-height: 0;
+          overflow: hidden;
+          transition: max-height 0.5s ease;
+        }
+
+        .pdf-content.expanded {
+          max-height: 2000px;
+        }
+
+        @media (max-width: 768px) {
+          .main-title {
+            font-size: 2.5rem;
+          }
+
+          .terms-grid {
+            grid-template-columns: 1fr;
+            padding: 1rem;
+          }
+
+          .cosmic-navbar {
+            padding: 1rem;
+            flex-direction: column;
+            gap: 1rem;
+          }
+
+          .modal-content {
+            margin: 1rem;
+          }
+
+          .modal-header, .modal-body {
+            padding: 2rem 1.5rem;
+          }
+
+          .quote-extractor {
+            padding: 1rem;
+          }
+
+          .stats-dashboard {
+            grid-template-columns: 1fr;
+          }
+
+          .export-buttons {
+            flex-direction: column;
+          }
+
+          .quote-footer-info {
+            grid-template-columns: 1fr;
+          }
+        }
+      `}</style>
+    </div>
+  );
+};
+
+export default SpaceCRMApp;
